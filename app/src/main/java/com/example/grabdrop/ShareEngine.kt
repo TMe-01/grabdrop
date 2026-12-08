@@ -46,8 +46,13 @@ class ShareEngine(
     private val requested = mutableSetOf<String>()
     private val known = mutableSetOf<String>()
 
+    // "Send to PC" mode (GrabDrop-PC over Wi-Fi)
+    @Volatile var pcMode = false
+    @Volatile var pcHost = ""
+    private val pc = PcSender(ctx, log, onProgress) { main.post { finish() } }
+
     val armed get() = fileUri != null
-    private val busy get() = sentId != -1L || incoming.isNotEmpty() || saving
+    private val busy get() = sentId != -1L || incoming.isNotEmpty() || saving || pc.running
 
     // ---------- modes ----------
     fun arm(uri: Uri, name: String) {
@@ -55,6 +60,7 @@ class ShareEngine(
         fileUri = uri; fileName = name
         client.stopDiscovery(); client.stopAdvertising(); client.stopAllEndpoints()
         resetPeers(); discovering = false
+        if (pcMode) { log("armed for PC: $name  (GRAB to send)"); return }
         client.startAdvertising(
             android.os.Build.MODEL, serviceId, lifecycle,
             AdvertisingOptions.Builder().setStrategy(strategy).build()
@@ -79,6 +85,7 @@ class ShareEngine(
     }
 
     fun cancel() {
+        pc.cancel()
         if (sentId != -1L) client.cancelPayload(sentId)
         incoming.keys.toList().forEach { client.cancelPayload(it) }
         incoming.clear(); sentId = -1L
@@ -104,7 +111,15 @@ class ShareEngine(
     fun onGesture(g: Gesture) {
         if (busy) return
         val now = System.currentTimeMillis()
-        if (g == Gesture.GRAB && armed) { grabAt = now; log("GRAB - waiting for drop") }
+        if (g == Gesture.GRAB && armed) {
+            if (pcMode) {
+                val u = fileUri ?: return
+                log("GRAB - sending to PC")
+                pc.send(u, fileName, pcHost)
+                return
+            }
+            grabAt = now; log("GRAB - waiting for drop")
+        }
         if (g == Gesture.DROP && !armed) {
             lastDropAt = now
             if (connected.isNotEmpty()) sendDrop() else { pendingDropAt = now; log("DROP - waiting for connection") }

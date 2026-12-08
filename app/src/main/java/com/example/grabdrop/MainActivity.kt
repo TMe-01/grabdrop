@@ -13,6 +13,8 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -24,6 +26,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import com.example.grabdrop.ShareEngine.Phase
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -71,6 +74,11 @@ class MainActivity : ComponentActivity() {
         val pick = Button(this).apply { text = "Pick file"; setOnClickListener { picker.launch(arrayOf("*/*")) } }
         val recv = Button(this).apply { text = "Receive"; setOnClickListener { engine.startReceiving() } }
         val cancel = Button(this).apply { text = "Cancel"; setOnClickListener { engine.cancel() } }
+        val prefs = getSharedPreferences("gd", MODE_PRIVATE)
+        val pcCheck = CheckBox(this).apply { text = "Send to PC (same Wi-Fi)"; isChecked = prefs.getBoolean("pc", false) }
+        val pcIp = EditText(this).apply {
+            hint = "PC IP (optional) e.g. 192.168.1.20"; setText(prefs.getString("ip", "")); setSingleLine()
+        }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(pick, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -84,9 +92,20 @@ class MainActivity : ComponentActivity() {
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(progressText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(pcCheck, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(pcIp, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
         engine = ShareEngine(this, ::log, ::onProgress)
+        engine.pcMode = pcCheck.isChecked
+        engine.pcHost = pcIp.text.toString().trim()
+        pcCheck.setOnCheckedChangeListener { _, c ->
+            engine.pcMode = c; prefs.edit().putBoolean("pc", c).apply()
+        }
+        pcIp.doAfterTextChanged {
+            val v = (it?.toString() ?: "").trim()
+            engine.pcHost = v; prefs.edit().putString("ip", v).apply()
+        }
         val needed = mutableListOf(
             Manifest.permission.CAMERA,
             Manifest.permission.ACCESS_FINE_LOCATION,
