@@ -23,6 +23,8 @@ import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
+    private lateinit var hand: TextView
+    private val lines = ArrayDeque<String>()
     private lateinit var preview: PreviewView
     private lateinit var engine: ShareEngine
     private lateinit var detector: HandGestureDetector
@@ -38,12 +40,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         status = TextView(this).apply { textSize = 14f; setPadding(24, 24, 24, 24) }
+        hand = TextView(this).apply { textSize = 16f; text = "hand: -"; setPadding(24, 8, 24, 8) }
         preview = PreviewView(this)
         val pick = Button(this).apply { text = "Pick file to send (arm)"; setOnClickListener { picker.launch(arrayOf("*/*")) } }
         val recv = Button(this).apply { text = "Receive mode"; setOnClickListener { engine.startReceiving() } }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(hand, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(pick); addView(recv)
         })
@@ -58,7 +62,7 @@ class MainActivity : ComponentActivity() {
 
     private fun start() {
         detector = try {
-            HandGestureDetector(this, { g -> log("gesture: $g"); engine.onGesture(g) }, { })
+            HandGestureDetector(this, { g -> log("gesture: $g"); engine.onGesture(g) }, { st -> runOnUiThread { hand.text = "hand: $st" } })
         } catch (e: Exception) {
             log("Model missing/failed: ${e.message}"); return
         }
@@ -77,7 +81,11 @@ class MainActivity : ComponentActivity() {
         engine.startReceiving()
     }
 
-    private fun log(m: String) = runOnUiThread { status.text = m }
+    private fun log(m: String) = runOnUiThread {
+        lines.addLast(java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " " + m)
+        while (lines.size > 8) lines.removeFirst()
+        status.text = lines.joinToString("\n")
+    }
 
     private fun nameOf(uri: Uri): String =
         contentResolver.query(uri, null, null, null, null)?.use { c ->

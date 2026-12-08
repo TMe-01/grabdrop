@@ -22,13 +22,14 @@ class ShareEngine(
     private val client = Nearby.getConnectionsClient(ctx)
     private val serviceId = "com.example.grabdrop"
     private val strategy = Strategy.P2P_POINT_TO_POINT
-    private val windowMs = 8000L
+    private val windowMs = 15000L
 
     private var fileUri: Uri? = null
     private var fileName = ""
     private var grabAt = 0L
     private var pendingDropAt = 0L
     private var lastDropAt = 0L
+    private var discovering = false
     private var sentId = -1L
     private var incomingName: String? = null
     private val incoming = mutableMapOf<Long, Payload>()
@@ -39,7 +40,8 @@ class ShareEngine(
 
     fun arm(uri: Uri, name: String) {
         fileUri = uri; fileName = name
-        client.stopDiscovery(); resetPeers()
+        client.stopDiscovery(); client.stopAdvertising(); client.stopAllEndpoints(); resetPeers()
+        discovering = false
         client.startAdvertising(
             android.os.Build.MODEL, serviceId, lifecycle,
             AdvertisingOptions.Builder().setStrategy(strategy).build()
@@ -49,15 +51,22 @@ class ShareEngine(
 
     fun startReceiving() {
         fileUri = null
-        client.stopAdvertising(); resetPeers()
+        client.stopAdvertising()
+        if (discovering) { log("receiving mode (already discovering)"); return }
+        resetPeers()
+        discovering = true
         client.startDiscovery(
             serviceId, discovery,
             DiscoveryOptions.Builder().setStrategy(strategy).build()
-        ).addOnFailureListener { log("discovery failed: ${it.message}") }
+        ).addOnFailureListener {
+            // 8002 = already discovering: that's fine, we are in receive mode
+            if (it.message?.contains("8002") == true) log("receiving mode (already discovering)")
+            else { discovering = false; log("discovery failed: ${it.message}") }
+        }
         log("receiving mode (discovering)")
     }
 
-    fun stop() { client.stopAllEndpoints(); client.stopAdvertising(); client.stopDiscovery(); resetPeers() }
+    fun stop() { client.stopAllEndpoints(); client.stopAdvertising(); client.stopDiscovery(); resetPeers(); discovering = false }
 
     fun onGesture(g: Gesture) {
         val now = System.currentTimeMillis()
@@ -101,6 +110,7 @@ class ShareEngine(
                 Payload.Type.BYTES -> {
                     val m = String(p.asBytes()!!)
                     if (m == "DROP") handleDrop(id)
+                    else if (m == "NOGRAB") log("sender has NOT grabbed yet: do GRAB on sender first, then DROP here")
                     else if (m.startsWith("NAME:")) incomingName = m.removePrefix("NAME:")
                 }
                 Payload.Type.FILE ->
@@ -118,7 +128,11 @@ class ShareEngine(
 
     private fun handleDrop(endpoint: String) {
         val uri = fileUri ?: return
-        if (System.currentTimeMillis() - grabAt > windowMs) { log("drop ignored (no grab)"); return }
+        if (System.currentTimeMillis() - grabAt > windowMs) {
+            log("drop ignored: no GRAB in last ${windowMs / 1000}s")
+            client.sendPayload(endpoint, Payload.fromBytes("NOGRAB".toByteArray()))
+            return
+        }
         client.sendPayload(endpoint, Payload.fromBytes("NAME:$fileName".toByteArray()))
         val pfd = ctx.contentResolver.openFileDescriptor(uri, "r") ?: return
         val file = Payload.fromFile(pfd)
