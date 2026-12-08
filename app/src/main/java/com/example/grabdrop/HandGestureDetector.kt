@@ -37,7 +37,13 @@ class HandGestureDetector(
             .build()
     )
 
+    @Volatile var paused = false
+    private var lastTs = 0L
+
     fun analyze(image: ImageProxy) {
+        val now = SystemClock.uptimeMillis()
+        if (paused || now - lastTs < 66) { image.close(); return }   // ~15 fps, off during transfers
+        lastTs = now
         try {
             val mp = BitmapImageBuilder(image.toBitmap()).build()
             val opts = ImageProcessingOptions.builder()
