@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         })
         engine = ShareEngine(this, ::log) { runOnUiThread { engine.startReceiving() } }
         val needed = mutableListOf(Manifest.permission.CAMERA)
-        if (Build.VERSION.SDK_INT <= 32) needed += Manifest.permission.ACCESS_FINE_LOCATION
+        needed += listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 31) needed += listOf(
             Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
         if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.NEARBY_WIFI_DEVICES
